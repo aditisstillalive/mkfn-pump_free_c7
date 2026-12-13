@@ -1,4 +1,4 @@
-# Two-sleeve survivor desk: pump.fun 6h paper replay bot
+# Survivor pyramid desk: pump.fun 6h paper replay bot
 
 [![make.fun · u-bryanphan-pump-fun-6h-free-paper-replay-top-c7a42750](https://make.fun/badge/u-bryanphan-pump-fun-6h-free-paper-replay-top-c7a42750.svg)](https://make.fun/bounty/u-bryanphan-pump-fun-6h-free-paper-replay-top-c7a42750)
 [![rank](https://make.fun/badge/u-bryanphan-pump-fun-6h-free-paper-replay-top-c7a42750/aditisstillalive/mkfn-pump_free_c7/rank.svg)](https://make.fun/bounty/u-bryanphan-pump-fun-6h-free-paper-replay-top-c7a42750)
@@ -25,10 +25,11 @@ It uses no network, no clock and no randomness, so its two graded executions mat
 | Subsystem | File | What it does |
 | --- | --- | --- |
 | Tape | `src/tape.ts` | Per coin: birth slot, real SOL reserve and its peak, first-touch slot of each reserve level, buyers, recent flow, per-wallet holdings (float concentration), creator sells. |
-| Sleeves | `src/desk.ts` | Gates tried in order on each touched coin. **Rung:** a coin at least 150 slots old whose reserve first crosses 40 SOL on a buy, with no wallet holding over 45% of the float. **Survivor dip:** a curve that peaked at 60+ SOL and now sits 15+ SOL under that peak while drawing a buy. |
-| Builder | `src/desk.ts` | Sends the stake (1.5 SOL rung, 2.5 SOL dip) as clips under the 1%-of-reserve cap. Each clip is clamped to per-coin room, total room, the size cap and free cash. |
-| Exits | `src/desk.ts` | **Take-profit:** at 1.5x (rung) or 1.3x (dip) marked value. **Stop:** at 0.7x or 0.75x. **Completion:** the replay closes the position at the top of the curve. Sells go out before buys in every batch. |
-| Guard | `src/desk.ts` | At most 3 SOL in one coin, 7 SOL committed in all and 3 rides at once. Adds and probes are capped like openings. New risk stops once the marked account is 25% under its high. A ride whose opening buy never fills (rejected or failed tx) closes at once and frees its slot. |
+| Gate | `src/desk.ts` | The pyramid sleeve. A coin at least 200 slots old whose reserve first crosses 30 SOL on a recorded buy, with no wallet holding over 45% of its float. The desk also runs rung and survivor-dip gates as further sleeves; this pass uses one. |
+| Pyramid | `src/desk.ts` | Opens 0.5 SOL. Each time the reserve climbs another 8 SOL above the last entry, it adds 1.5 SOL, at most three times. A loser costs the small opening, and a runner carries up to 4.5 SOL toward the completion. |
+| Builder | `src/desk.ts` | Every opening and add goes out as clips under the 1%-of-reserve cap. Each clip is clamped to per-coin room, total room, the size cap and free cash. |
+| Exits | `src/desk.ts` | **Trail:** once the marked value reaches 1.3x cost, sell on a 40% fall from its best. **Stop:** sell below 0.65x cost. **Completion:** the replay closes the position at the curve's top. Sells go out before buys in every batch. |
+| Guard | `src/desk.ts` | At most 5 SOL in one coin, 4.5 SOL committed in all and 3 rides at once. Adds and probes are capped like openings. New risk stops once the marked account is 25% under its high. A ride whose opening buy never fills (rejected or failed tx) closes at once and frees its slot. |
 | Quota | `src/quota.ts` | Probes of 0.0105 SOL round-trip 23+ coins, so the 20-coin bar is met in every window for about 0.02 SOL. |
 
 ## How the settings were chosen
@@ -37,40 +38,56 @@ The lab (`tools/lab.ts`) runs the desk through the house's own replay engine and
 `harness-src`), so fills, fees, the 2-slot latency, failed txs and completion closes are the
 grader's. On the dev day, the lab and `grade-local` give the same net PnL. The data is the dev
 kit's 24-hour day plus the published final windows of 16 closed pumpfun-replay bounties
-(`tools/windows.ts`).
+(`tools/windows.ts`): 25 six-hour windows in all.
 
-The split was fixed before any screening:
+1. **Split first.** The split was fixed before any screening: November (16 windows: the dev day's
+   four slices and every final up to 2026-12-03) and December (9 windows, finals from 2026-12-08
+   on). December stayed unread until pass 1 was picked.
+2. **Signal study** (`tools/signals.ts`). Every rung crossing and every aged dip, ridden with
+   latency and fees. Each family is close to fair: early rungs, late rungs ridden to completion and
+   young dips all lose. A top-10 place takes about +0.5 to +1.9 SOL, and holding cash plus probes
+   always ends just under zero.
+3. **Pass 1 failed out of sample.** Pass 1 was a flat-stake rung-at-40 sleeve plus a survivor-dip
+   sleeve. It made +17.74 on November and -4.58 on December, and so did the three alternatives
+   fixed alongside it (-0.95 to -7.21).
+4. **Pass 2: pyramids.** The December finals' top titles are pyramids. Opening small and adding
+   only as the curve climbs turns a near-fair bet into a convex one. That family is positive on
+   both halves, over a broad region:
 
-- **In-sample (16 windows):** the dev day's four 6-hour slices, plus every final up to 2026-12-03.
-- **Held out (9 windows):** every final from 2026-12-08 on. These stay unread until the final pick.
+| Pyramid (open 0.5, +1.5 per 8 SOL, x3) | November (16) | December (9) | Max DD |
+| --- | --- | --- | --- |
+| Entry 25-30 SOL, step 8-12, add 1-1.5 | +3.1 .. +7.7 | +4.3 .. +12.4 | <= 0.36 |
+| Age 150-250 slots, stop 0.6-0.7 | +7.8 .. +14.2 | +7.2 .. +12.1 | <= 0.34 |
+| Age 100 (rejected) | -0.8 .. +9.3 | +9.8 .. +16.6 | 0.53: over the bar |
+| Age 400 (rejected) | +10.1 .. +11.9 | -2.5 .. -0.6 | |
+| With the pass 1 dip sleeve added (rejected) | +16.0 | +9.6 | worst window -2.73 |
+| **Pick: entry 30, step 8, age 200, stop 0.65** | **+11.72** | **+10.75** | **0.34** |
 
-The signal study (`tools/signals.ts`) tested every rung crossing and every aged dip. After fees and
-latency, each family is close to fair: early rungs, late rungs ridden to completion and young dips
-all lose. A top-10 place needs about +0.8 to +1.6 SOL, and holding cash plus probes always ends just
-under zero. So the desk takes near-fair bets with a large payoff, sized to clear that bar in a
-good window and capped so a bad one stays well inside the drawdown bar.
+The pick sits mid-plateau. Age 100 crosses the drawdown bar and age 400 fails in December, so
+age 200 is the middle of the safe band. December informed the family choice, so it is no longer a
+clean held-out test. The numbers above are estimates from 25 windows, not promises.
 
-Pass 1, in-sample (16 six-hour windows):
+Pass 2 per window (SOL): eight windows make +2.5 to +4.9, and the rest sit between +0.7 and -1.7.
+That is the intended shape for a top-10 bar near +1 SOL.
 
-| | Total | Windows > 0 | Windows >= +1 SOL | Worst | Max DD |
-| --- | --- | --- | --- | --- | --- |
-| Rung sleeve alone | +11.52 | 9/12 finals | 6 | -1.27 | 0.31 |
-| Rung + dip sleeves (pass 1) | +17.74 | 12/16 | 8 | -1.31 | 0.28 |
+| | Total | Windows > 0 | Windows >= +1 | Worst | Max DD | Coins (min) |
+| --- | --- | --- | --- | --- | --- | --- |
+| 25 six-hour windows | +22.46 | 11/25 | 8/25 | -1.71 | 0.34 | 23 |
 
-On the kit's grader (`grade-local --driver docker`, the 24-hour dev day), pass 1 makes -3.35 SOL.
-It meets the guardrails (28 coins, drawdown 0.35), and the regrade reproduces byte for byte. That
-day's first rides lost, so the governor stood the desk down early. The dev day is one path, and this
-pass is not tuned to it.
+On the kit's grader (`grade-local --driver docker`, the 24-hour dev day), pass 2 makes -2.37 SOL.
+The lab gives the same figure. It meets the guardrails (28 coins, drawdown 0.28), and the regrade
+reproduces byte for byte. Pass 1 made -3.35 there.
 
 ## Layout
 
 - `main.ts`: the entrypoint (`node /bot/main.ts`) and the chosen settings
-- `src/desk.ts`: sleeves, builder, exits, guard
+- `src/desk.ts`: sleeves, pyramid builder, exits, guard
 - `src/tape.ts`: per-coin tape
 - `src/quota.ts`: probes for the 20-coin bar
 - `src/curve.ts`: bonding-curve marking
 - `vendor/makefun-bot.ts`: the kit's SDK shim, byte-identical
-- `tools/`: research only, never run by the entry
+- `tools/`: research only, never run by the entry (`windows.ts`, `lab.ts`, `signals.ts`,
+  `study.ts`, `both.sh`)
 
 ## License
 

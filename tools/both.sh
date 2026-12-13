@@ -1,18 +1,19 @@
 #!/usr/bin/env bash
-# Research only. Runs one lab grid twice, on the dev day's slices and on the in-sample finals, and
-# prints each setting's two summaries side by side (dev first), sorted by the finals total.
-#   tools/both.sh '<set json>' '<grid json>'
+# Research only. Runs one lab grid on two window groups and prints each setting's two summaries
+# side by side, sorted by the sum of both totals. A setting is kept only if it holds in both.
+#   tools/both.sh '<set json>' '<grid json>'            groups: in (Nov) and out (Dec)
+#   A=<split> B=<split> tools/both.sh ...                any two splits or name lists
 set -euo pipefail
 S=${SCRATCH:-/tmp/claude-1000/s/530180416239/scratchpad}
 cd "$(dirname "$0")/.."
-FIN=1126h05,1127h04-s1,1127h04-s2,1127h04-s3,1127h04-s4,1128h17,1124h11,1201h21,1203h02,1128h08,1125h20,1203h14
-DEV=dev-s1,dev-s2,dev-s3,dev-s4
+A=${A:-in}
+B=${B:-out}
 n=$(node -e "let g=JSON.parse(process.argv[1]);console.log(Object.values(g).reduce((a,v)=>a*v.length,1))" "$2")
-node tools/lab.ts --harness=$S/harness --win=$S/win --split=$DEV --jobs=3 --set="$1" --grid="$2" 2>/dev/null | tail -n "$n" > $S/b-dev.txt
-node tools/lab.ts --harness=$S/harness --win=$S/win --split=$FIN --jobs=3 --set="$1" --grid="$2" 2>/dev/null | tail -n "$n" > $S/b-fin.txt
-paste -d'#' $S/b-dev.txt $S/b-fin.txt | awk -F'#' '{
+node tools/lab.ts --harness=$S/harness --win=$S/win --split=$A --jobs=3 --set="$1" --grid="$2" 2>/dev/null | tail -n "$n" > $S/b-a.txt
+node tools/lab.ts --harness=$S/harness --win=$S/win --split=$B --jobs=3 --set="$1" --grid="$2" 2>/dev/null | tail -n "$n" > $S/b-b.txt
+paste -d'#' $S/b-a.txt $S/b-b.txt | awk -F'#' '{
   split($1,a," tot "); split($2,b," tot ");
-  match(a[2], /^ *[-+0-9.]+/); d=substr(a[2],RSTART,RLENGTH);
-  match(b[2], /^ *[-+0-9.]+/); f=substr(b[2],RSTART,RLENGTH);
-  printf "%s | dev %7s | fin %s\n", a[1], d, b[2]
-}' | sort -t'|' -k3.10,3.17 -g -r
+  ta=a[2]+0; tb=b[2]+0;
+  sa=a[2]; sub(/ ex3.*/,"",sa); sb=b[2]; sub(/ ex3.*/,"",sb);
+  printf "%8.2f  %s\n     A %s\n     B %s\n", ta+tb, a[1], sa, sb
+}' | paste - - - | sort -g -r | tr '\t' '\n'
