@@ -78,6 +78,15 @@ On the kit's grader (`grade-local --driver docker`, the 24-hour dev day), pass 2
 The lab gives the same figure. It meets the guardrails (28 coins, drawdown 0.28), and the regrade
 reproduces byte for byte. Pass 1 made -3.35 there.
 
+`grade-local --stress 20` rebuilds 20 copies of that dev day from its own blocks of trades. Pass 2
+makes money on 3 of them (+0.01 to +0.94) and loses on 17, with a median near -2.3 SOL and a worst
+of -3.08. Every copy stays inside the drawdown bar. The early-November day is a regime where this
+family loses, as the dev slices show. The 25 six-hour finals (November and December) are the
+better guide to a 2026-12-16 window, but both views are recorded here.
+
+Under other failed-tx seeds (1, 2, 3, 99, 12345), the 26-window total stays between +22.8 and
++24.3 SOL, and the max drawdown stays at 0.34.
+
 ## Layout
 
 - `main.ts`: the entrypoint (`node /bot/main.ts`) and the chosen settings
