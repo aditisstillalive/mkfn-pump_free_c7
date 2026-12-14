@@ -29,7 +29,7 @@ It uses no network, no clock and no randomness, so its two graded executions mat
 | Pyramid | `src/desk.ts` | Opens 0.5 SOL. Each time the reserve climbs another 8 SOL above the last entry, it adds 1.5 SOL, at most three times. A loser costs the small opening, and a runner carries up to 4.5 SOL toward the completion. |
 | Builder | `src/desk.ts` | Every opening and add goes out as clips under the 1%-of-reserve cap. Each clip is clamped to per-coin room, total room, the size cap and free cash. |
 | Exits | `src/desk.ts` | **Trail:** once the marked value reaches 1.3x cost, sell on a 40% fall from its best. **Stop:** sell below 0.65x cost. **Completion:** the replay closes the position at the curve's top. Sells go out before buys in every batch. |
-| Guard | `src/desk.ts` | At most 5 SOL in one coin, 4.5 SOL committed in all and 3 rides at once. Adds and probes are capped like openings. New risk stops once the marked account is 25% under its high. A ride whose opening buy never fills (rejected or failed tx) closes at once and frees its slot. |
+| Guard | `src/desk.ts` | At most 5 SOL in one coin, 4.5 SOL committed across rides and 3 rides at once. Adds are capped like openings. Probes sit outside the 4.5 SOL cap on purpose (at most 2 x 0.0105 SOL), so a runner using the whole ride budget never blocks the 20-coin bar. New risk stops once the marked account is 25% under its high, including the rest of an opening's clips. A ride whose opening buy never fills (rejected or failed tx) closes at once and frees its slot; a probe that never fills frees its coin for a retry. |
 | Quota | `src/quota.ts` | Probes of 0.0105 SOL round-trip 23+ coins, so the 20-coin bar is met in every window for about 0.02 SOL. |
 
 ## How the settings were chosen
@@ -86,6 +86,30 @@ better guide to a 2026-12-16 window, but both views are recorded here.
 
 Under other failed-tx seeds (1, 2, 3, 99, 12345), the 26-window total stays between +22.8 and
 +24.3 SOL, and the max drawdown stays at 0.34.
+
+### Review fixes (pass 2.1)
+
+An independent review asked for five changes, and all five are in:
+
+- Probes stay outside the 4.5 SOL total cap, now said so in the code comments and here.
+- A probe whose buy never fills frees its coin for a retry. Probe slippage is now 1000 bps.
+- The probe need counts open probes, not open rides.
+- The drawdown governor also stops the rest of an opening's clips.
+- A filled buy marks its book as held, so a completion inside the same batch still counts as a
+  round trip.
+
+| | November (16) | December (9) | 25 windows | Windows > 0 | Worst | Max DD | Coins (min) | Dev day |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Pass 2 | +11.72 | +10.74 | +22.46 | 11/25 | -1.71 | 0.34 | 23 | -2.37 |
+| Pass 2.1 | +8.37 | +10.75 | +19.12 | 10/25 | -2.55 | 0.34 | 24 | -2.57 |
+
+On failed-tx seeds 1, 2 and 3, the 26-window totals for pass 2.1 are +20.96, +20.41 and +20.06,
+against +24.19, +24.31 and +23.72 for pass 2. The whole gap comes from the probe retry and the
+wider probe slippage acting together: undo both and pass 2's figures come back to the lamport,
+while undoing any other single fix changes nothing. A coin whose probe failed is no longer barred
+from rides, so a few extra rides open, mostly in quiet November windows. There they lose about 0.2
+SOL each. December is unchanged. The docker `grade-local` on the dev day gives -2.567 SOL, the
+lab's figure, with 29 coins and drawdown 0.29.
 
 ## Layout
 

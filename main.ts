@@ -51,7 +51,7 @@ export const PARAMS: DeskParams = {
   quota: {
     coins: 23,
     probeSol: 0.0105,
-    probeSlipBps: 500,
+    probeSlipBps: 1000,
     probeHoldSlots: 20,
     maxConcurrent: 2,
     probeMinReserveSol: 2,

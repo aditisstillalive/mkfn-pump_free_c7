@@ -6,9 +6,11 @@
 //           closes the position at the top of the curve), a value stop, a take-profit, a trail or a
 //           hold timer.
 //   probes  0.0105 SOL round trips that meet the 20-coin bar (src/quota.ts picks them).
-//   guard   per-coin and total exposure caps applied to every buy (opening clips, adds and probes
-//           alike), a slot budget under max_open_positions, and a drawdown governor that stops
-//           new risk once the marked account falls far enough from its high.
+//   guard   per-coin and total exposure caps applied to every ride buy (opening clips and adds),
+//           a slot budget under max_open_positions, and a drawdown governor that stops
+//           new risk once the marked account falls far enough from its high. Probes skip the total
+//           cap on purpose: at most maxConcurrent x 0.0105 SOL, so a runner holding the whole ride
+//           budget never starves the 20-coin bar. Each probe is still capped by size cap and cash.
 //
 // A ride whose opening buy never fills (rejected or failed tx) is closed at once: it holds no slot
 // and no exposure. Sells go out before buys so a batch's 16-order budget never starves an exit.
@@ -59,7 +61,7 @@ export interface RideParams {
 export interface GuardParams {
   /** Most SOL committed (cost held + buys in flight) in one coin. */
   perCoinSol: number;
-  /** Most SOL committed across every ride and probe. */
+  /** Most SOL committed across rides (probes are outside it: at most maxConcurrent x probeSol). */
   totalSol: number;
   /** Most rides open at once (probes have their own count). */
   maxRides: number;
@@ -135,6 +137,8 @@ export class Desk {
       const b = this.books.get(f.mint);
       if (b === undefined || f.status !== 'filled' || f.side !== 'buy') continue;
       b.bought += BigInt(f.quote_lamports);
+      // A buy that filled held tokens, even if a completion closed it before #settle saw it.
+      b.everHeld = true;
     }
   }
 
@@ -152,6 +156,8 @@ export class Desk {
       // Nothing held, nothing pending: the trip is over (sold, completed), or the opening buy
       // never filled (rejected or a failed tx). Either way the book closes and frees its slot.
       if (b.everHeld && b.bought >= lamports(0.01)) this.trips.add(mint);
+      // A probe that never filled may be retried later: it counted nothing toward the bar.
+      if (b.kind === 'probe' && !b.everHeld) this.used.delete(mint);
       this.books.delete(mint);
     }
   }
@@ -255,7 +261,9 @@ export class Desk {
       const r = this.p.sleeves[Math.max(0, b.sleeve)]!;
       const coin = this.tape.coins.get(b.mint);
       if (coin === undefined || coin.complete) continue;
-      if (b.kind === 'ride' && !this.#halted && b.everHeld && b.adds < r.maxAdds && r.addSol > 0 && coin.reserve >= b.lastLevel + lamports(r.addStepSol)) {
+      // The governor stops all new ride risk: no further clips, no adds.
+      if (b.kind === 'ride' && this.#halted) continue;
+      if (b.kind === 'ride' && b.everHeld && b.adds < r.maxAdds && r.addSol > 0 && coin.reserve >= b.lastLevel + lamports(r.addStepSol)) {
         b.adds += 1;
         b.target += lamports(r.addSol);
         b.lastLevel = coin.reserve;
@@ -324,7 +332,7 @@ export class Desk {
     const q = this.p.quota;
     const used = this.#slotsUsed(state);
     const reserveForRides = Math.max(0, g.maxRides - used.rides);
-    const need = q.coins - this.trips.size - used.all;
+    const need = q.coins - this.trips.size - used.probes;
     if (need <= 0 || used.probes >= q.maxConcurrent || used.all + reserveForRides >= maxPos || orders.length >= budget) return;
     const mint = pickProbe(this.tape, touched, slot, q, (m) => this.books.has(m) || this.used.has(m) || state.positions.has(m));
     if (mint === null) return;
