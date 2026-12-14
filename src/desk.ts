@@ -108,6 +108,8 @@ export class Desk {
   readonly used = new Set<string>();
   /** Coins whose round trip finished with at least the bar's 0.01 SOL bought. */
   readonly trips = new Set<string>();
+  /** Coins whose probe never filled: they may be probed again, but never opened as rides. */
+  readonly probeOnly = new Set<string>();
   #equityHigh = 0n;
   #halted = false;
 
@@ -157,7 +159,10 @@ export class Desk {
       // never filled (rejected or a failed tx). Either way the book closes and frees its slot.
       if (b.everHeld && b.bought >= lamports(0.01)) this.trips.add(mint);
       // A probe that never filled may be retried later: it counted nothing toward the bar.
-      if (b.kind === 'probe' && !b.everHeld) this.used.delete(mint);
+      if (b.kind === 'probe' && !b.everHeld) {
+        this.used.delete(mint);
+        this.probeOnly.add(mint);
+      }
       this.books.delete(mint);
     }
   }
@@ -310,7 +315,7 @@ export class Desk {
     const maxPos = state.hello.caps.max_open_positions;
     for (const mint of touched) {
       if (orders.length >= budget) return;
-      if (this.books.has(mint) || this.used.has(mint) || state.positions.has(mint)) continue;
+      if (this.books.has(mint) || this.used.has(mint) || this.probeOnly.has(mint) || state.positions.has(mint)) continue;
       const coin = this.tape.coins.get(mint);
       if (coin === undefined || coin.complete) continue;
       const used = this.#slotsUsed(state);

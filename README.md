@@ -102,14 +102,26 @@ An independent review asked for five changes, and all five are in:
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Pass 2 | +11.72 | +10.74 | +22.46 | 11/25 | -1.71 | 0.34 | 23 | -2.37 |
 | Pass 2.1 | +8.37 | +10.75 | +19.12 | 10/25 | -2.55 | 0.34 | 24 | -2.57 |
+| Pass 2.2 | +8.37 | +10.75 | +19.12 | 10/25 | -2.55 | 0.34 | 24 | -2.57 |
 
 On failed-tx seeds 1, 2 and 3, the 26-window totals for pass 2.1 are +20.96, +20.41 and +20.06,
-against +24.19, +24.31 and +23.72 for pass 2. The whole gap comes from the probe retry and the
-wider probe slippage acting together: undo both and pass 2's figures come back to the lamport,
-while undoing any other single fix changes nothing. A coin whose probe failed is no longer barred
-from rides, so a few extra rides open, mostly in quiet November windows. There they lose about 0.2
-SOL each. December is unchanged. The docker `grade-local` on the dev day gives -2.567 SOL, the
-lab's figure, with 29 coins and drawdown 0.29.
+against +24.19, +24.31 and +23.72 for pass 2. Undo both the probe retry and the wider probe
+slippage and pass 2's figures come back to the lamport; undoing any other single fix changes
+nothing. The docker `grade-local` on the dev day gives -2.567 SOL, the lab's figure, with 29 coins
+and drawdown 0.29.
+
+Pass 2.2 keeps a coin whose probe never filled barred from rides, as pass 2 did, while still letting
+it be probed again. Every window comes out the same as pass 2.1 (and on seeds 1-3), so that was not
+the cause. A trace of the extra ride in `dev-s1` shows the real one: every probed coin, filled or
+not, is barred from rides, and the wider slippage changes which earlier probes fill, so a different
+set of coins gets probed. In pass 2 that coin had been probed; in pass 2.1 it was not, and it later
+opened as a ride.
+
+The bar itself is worth a lot. A scratch variant that lets probed coins open rides drops to +5.7
+SOL over the 26 windows (+10.5 to +11.2 on seeds 1-3), with 107 rides instead of 85. Coins that pass
+the probe filter (2-30 SOL reserve, 150+ slots old, 8+ buyers) and later cross 30 SOL make poor
+rides. Which of them the probes happen to touch is path-dependent, and that is the November gap
+between pass 2 and pass 2.x.
 
 ## Layout
 
